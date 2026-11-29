@@ -21,8 +21,8 @@ android {
     applicationId = "com.self.zai"
     minSdk = 29
     targetSdk = 35
-    versionCode = 34
-    versionName = "0.2.22"
+    versionCode = 35
+    versionName = "0.2.23"
   }
 
   signingConfigs {

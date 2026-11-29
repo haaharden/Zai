@@ -20,8 +20,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -43,7 +49,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,10 +60,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.self.zai.data.AttachmentManager
+import com.self.zai.model.ActionStep
 import com.self.zai.model.AttachmentKind
 import com.self.zai.model.ChatMessage
 import com.self.zai.model.ChatSession
@@ -64,6 +75,7 @@ import com.self.zai.model.StepState
 import com.self.zai.ui.components.ZaiCopyIconButton
 import com.self.zai.ui.components.ZaiEmblemMark
 import com.self.zai.ui.components.ZaiMarkdownText
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun EditorialEmptyCanvas(
@@ -269,102 +281,35 @@ internal fun AssistantTurn(
     isActiveTurn: Boolean,
     liveStepLabel: String,
 ) {
-    var thinkingExpanded by remember(message.id) { mutableStateOf(false) }
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (message.thinking.isNotBlank()) {
-            val view = LocalView.current
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                    .animateContentSize(animationSpec = ZaiMotion.SpringSizeSmooth)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        ZaiHaptics.tick(view)
-                        thinkingExpanded = !thinkingExpanded
-                    }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "思考过程",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        if (thinkingExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                if (thinkingExpanded) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = message.thinking,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            ThinkingProcessCard(
+                messageId = message.id,
+                thinking = message.thinking,
+                isCurrentlyThinking = isActiveTurn && message.text.isBlank(),
+            )
         }
 
-        // Minimal phone-operation indicator: never lists per-step details
-        val hasRunningPhoneStep = message.steps.any { it.state == StepState.RUNNING }
+        val hasRunningStep = message.steps.any { it.state == StepState.RUNNING }
         if (message.steps.isNotEmpty()) {
-            val operatingNow = hasRunningPhoneStep || (isActiveTurn && message.text.isBlank())
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(
-                        0.5.dp,
-                        if (operatingNow) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(14.dp),
-                    )
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (operatingNow) {
-                    PulsingDot(color = MaterialTheme.colorScheme.primary)
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(6.5.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondary),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (operatingNow) "正在操作手机" else "已操作手机",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (operatingNow) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
+            ToolTimelineCard(
+                messageId = message.id,
+                steps = message.steps,
+                isOperatingNow = hasRunningStep || (isActiveTurn && message.text.isBlank()),
+            )
         }
 
         if (message.text.isNotBlank()) {
             ZaiMarkdownText(
                 markdown = message.text,
                 textColor = if (message.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground,
-                baseTextStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+                baseTextStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                isStreaming = isActiveTurn && !hasRunningStep,
             )
-            if (isActiveTurn && !hasRunningPhoneStep && liveStepLabel.isNotBlank() && liveStepLabel != "思考中…" && liveStepLabel != "正在操作手机") {
+            if (isActiveTurn && !hasRunningStep && liveStepLabel.isNotBlank() && liveStepLabel != "思考中…" && liveStepLabel != "正在操作手机") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PulsingDot(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
@@ -378,11 +323,15 @@ internal fun AssistantTurn(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ZaiCopyIconButton(textToCopy = message.text)
+                    ZaiCopyIconButton(
+                        textToCopy = message.text,
+                        showLabel = true,
+                    )
                 }
             }
-        } else if (isActiveTurn && message.steps.isEmpty()) {
+        } else if (isActiveTurn && message.steps.isEmpty() && message.thinking.isBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PulsingDot(color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
@@ -390,6 +339,403 @@ internal fun AssistantTurn(
                     text = liveStepLabel.ifBlank { "思考中…" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Collapsible Apple × DSH-style thinking card:
+ * - Shows a compact 3-line live tail preview + live elapsed timer while actively thinking.
+ * - Auto-collapses cleanly once answer text starts streaming, and formats expanded reasoning with Markdown.
+ */
+@Composable
+private fun ThinkingProcessCard(
+    messageId: String,
+    thinking: String,
+    isCurrentlyThinking: Boolean,
+) {
+    val view = LocalView.current
+    var expanded by remember(messageId) { mutableStateOf(false) }
+    var elapsedMs by remember(messageId) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(messageId, isCurrentlyThinking) {
+        if (isCurrentlyThinking) {
+            val startAt = System.currentTimeMillis() - elapsedMs
+            while (true) {
+                elapsedMs = System.currentTimeMillis() - startAt
+                delay(150L)
+            }
+        }
+    }
+
+    val durationLabel = remember(elapsedMs) {
+        if (elapsedMs >= 500L) {
+            String.format(java.util.Locale.US, "%.1fs", elapsedMs / 1000.0)
+        } else {
+            ""
+        }
+    }
+    val headerTitle = when {
+        isCurrentlyThinking && durationLabel.isNotEmpty() -> "深度思考中 · $durationLabel"
+        isCurrentlyThinking -> "深度思考中"
+        durationLabel.isNotEmpty() -> "已深度思考 · $durationLabel"
+        else -> "思考过程"
+    }
+
+    // Live 3-line tail preview while actively streaming reasoning
+    val liveTailPreview = remember(thinking, isCurrentlyThinking, expanded) {
+        if (!isCurrentlyThinking || expanded) {
+            ""
+        } else {
+            thinking.trim()
+                .replace(Regex("\\s+"), " ")
+                .takeLast(140)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(15.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                width = 0.5.dp,
+                color = if (isCurrentlyThinking) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = RoundedCornerShape(15.dp),
+            )
+            .animateContentSize(animationSpec = ZaiMotion.SpringSizeSmooth)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                ZaiHaptics.tick(view)
+                expanded = !expanded
+            }
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isCurrentlyThinking) {
+                PulsingDot(color = MaterialTheme.colorScheme.primary)
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                text = headerTitle,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (isCurrentlyThinking) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "收起思考" else "展开思考",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+            )
+            Spacer(Modifier.height(8.dp))
+            ZaiMarkdownText(
+                markdown = thinking,
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                baseTextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                selectable = false,
+            )
+        } else if (liveTailPreview.isNotEmpty()) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = liveTailPreview,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * DSH Go × Apple structured Agent tool timeline card:
+ * - Collapsed by default into a calm single-row status summary pill (count + active/latest action).
+ * - Tapping expands smoothly into a vertical timeline of structured tool steps (status, tool badge, label, detail).
+ */
+@Composable
+private fun ToolTimelineCard(
+    messageId: String,
+    steps: List<ActionStep>,
+    isOperatingNow: Boolean,
+) {
+    val view = LocalView.current
+    var expanded by remember(messageId) { mutableStateOf(false) }
+
+    val runningStep = steps.lastOrNull { it.state == StepState.RUNNING }
+    val errorCount = steps.count { it.state == StepState.ERROR }
+    val latestStep = runningStep ?: steps.lastOrNull()
+    val summaryText = when {
+        runningStep != null -> runningStep.label.ifBlank { runningStep.tool }
+        isOperatingNow -> latestStep?.label?.ifBlank { "正在执行…" } ?: "正在执行…"
+        errorCount > 0 -> "已完成 ${steps.size} 步（$errorCount 项异常）"
+        steps.size == 1 -> latestStep?.label?.ifBlank { "已完成 1 步操作" } ?: "已完成 1 步操作"
+        else -> "已完成 ${steps.size} 步操作"
+    }
+    val trailingHint = when {
+        runningStep != null -> "第 ${steps.size} 步"
+        !isOperatingNow && steps.size > 1 && latestStep != null -> latestStep.label.take(14)
+        else -> ""
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(15.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = 0.5.dp,
+                color = when {
+                    isOperatingNow -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+                    errorCount > 0 -> MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = RoundedCornerShape(15.dp),
+            )
+            .animateContentSize(animationSpec = ZaiMotion.SpringSizeSmooth),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    ZaiHaptics.tick(view)
+                    expanded = !expanded
+                }
+                .padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                isOperatingNow -> PulsingDot(color = MaterialTheme.colorScheme.primary)
+                errorCount > 0 -> Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error),
+                )
+                else -> Icon(
+                    imageVector = Icons.Rounded.Build,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(13.5.dp),
+                )
+            }
+
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (isOperatingNow) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+
+            if (trailingHint.isNotBlank() && !expanded) {
+                Text(
+                    text = trailingHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 110.dp),
+                )
+            }
+
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "收起步骤" else "查看步骤",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        if (expanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            ) {
+                steps.forEachIndexed { idx, step ->
+                    ToolStepTimelineRow(
+                        step = step,
+                        isLast = idx == steps.lastIndex,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolStepTimelineRow(
+    step: ActionStep,
+    isLast: Boolean,
+) {
+    val view = LocalView.current
+    var detailExpanded by remember(step.id) { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        // Left vertical timeline rail + status node
+        Column(
+            modifier = Modifier
+                .width(18.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 3.dp)
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when (step.state) {
+                            StepState.RUNNING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            StepState.DONE -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                            StepState.ERROR -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (step.state) {
+                    StepState.RUNNING -> PulsingDot(color = MaterialTheme.colorScheme.primary)
+                    StepState.DONE -> Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "完成",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(9.dp),
+                    )
+                    StepState.ERROR -> Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "失败",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(9.dp),
+                    )
+                }
+            }
+            if (!isLast) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .weight(1f)
+                        .padding(vertical = 3.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                )
+            }
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        // Right step content (label + tool pill + expandable detail)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = if (isLast) 2.dp else 10.dp)
+                .then(
+                    if (step.detail.isNotBlank()) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            ZaiHaptics.tick(view)
+                            detailExpanded = !detailExpanded
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = step.label.ifBlank { step.tool },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (step.tool.isNotBlank()) {
+                    Text(
+                        text = step.tool,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+
+            if (step.detail.isNotBlank()) {
+                Text(
+                    text = step.detail,
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                    fontFamily = FontFamily.Monospace,
+                    color = if (step.state == StepState.ERROR) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    },
+                    maxLines = if (detailExpanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
